@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -83,6 +83,25 @@ def lookup_word(q: str, request: Request) -> dict:
 def scan(request: Request) -> dict:
     _pipeline(request).request_scan()
     return {"ok": True}
+
+
+@router.post("/api/capture")
+def capture(request: Request) -> dict:
+    try:
+        return _pipeline(request).capture_still()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/api/upload")
+async def upload_page(request: Request, file: UploadFile = File(...)) -> dict:
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty.")
+    try:
+        return _pipeline(request).ocr_uploaded_bytes(data)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/api/debug")

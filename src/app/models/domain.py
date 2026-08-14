@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
+from app.greek.normalize import search_form
+
 
 @dataclass(frozen=True)
 class BoundingBox:
@@ -192,4 +194,5 @@ class WordResult:
             "alternatives": [item.to_dict() for item in self.alternatives],
             "message": self.message,
             "match_mode": self.match_mode,
+            "search_key": search_form(self.surface_form) if self.surface_form else "",
         }

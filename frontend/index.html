@@ -16,10 +16,11 @@
         <span id="conn-pill" class="pill">connecting</span>
         <span id="fps-pill" class="pill">— fps</span>
         <span id="state-pill" class="pill">NO_HAND</span>
+        <span id="mode-pill" class="pill">live</span>
       </div>
     </header>
 
-    <main>
+    <main class="workspace">
       <section class="stage">
         <div class="stage-header">
           <h2>Camera</h2>
@@ -40,6 +41,10 @@
               </select>
             </label>
             <button id="scan-btn" type="button">Scan page</button>
+            <button id="capture-btn" type="button">Capture page</button>
+            <button id="upload-btn" type="button">Upload page</button>
+            <input id="upload-input" type="file" accept="image/jpeg,image/png,image/webp" hidden />
+            <button id="resume-btn" type="button" class="hidden">Resume live</button>
             <button id="calibrate-btn" type="button">Calibrate page</button>
             <button id="clear-roi-btn" type="button">Full frame</button>
           </div>
@@ -47,37 +52,26 @@
         <div id="alerts" class="alerts"></div>
         <div class="video-wrap">
           <img id="stream" alt="Live camera view" src="/stream" />
+          <div id="still-wrap" class="still-wrap hidden">
+            <img id="still" alt="Captured page" />
+            <canvas id="still-canvas"></canvas>
+          </div>
           <div id="cal-hint" class="hint hidden">
             Drag on the image to mark the printed page region.
           </div>
         </div>
       </section>
 
-      <section class="panels">
-        <article class="panel">
-          <h2>Selected word</h2>
-          <p id="surface" class="surface">—</p>
-          <p id="selection-msg" class="muted">Point at a printed Greek word.</p>
-          <div class="meta" id="selection-meta"></div>
-          <div class="actions">
-            <button id="copy-btn" type="button" disabled>Copy word</button>
-            <button id="pin-btn" type="button">Pin definition</button>
-          </div>
-        </article>
-        <article class="panel">
-          <h2>Dictionary</h2>
-          <p id="lemma" class="lemma">—</p>
-          <p id="morphology" class="morph">—</p>
-          <ul id="definitions"></ul>
-          <p id="source" class="muted"></p>
-          <div id="alternatives"></div>
-        </article>
-      </section>
-
-      <section class="history-panel">
-        <h2>Recent words</h2>
-        <ol id="history"></ol>
-      </section>
+      <aside class="feed-pane">
+        <div class="feed-header">
+          <h2>Dictionary feed</h2>
+          <button id="clear-feed-btn" type="button">Clear feed</button>
+        </div>
+        <p id="feed-empty" class="muted">
+          Point at a printed word, capture a page, or upload a clear photo and click a word. Each word is kept here so you only need to select it once.
+        </p>
+        <div id="feed"></div>
+      </aside>
     </main>
 
     <script src="/static/app.js"></script>

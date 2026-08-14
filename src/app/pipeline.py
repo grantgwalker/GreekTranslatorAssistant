@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import threading
@@ -88,6 +89,7 @@ class Pipeline:
         self.cameras = [{"index": c.index, "width": c.width, "height": c.height} for c in list_cameras()]
         self._ocr_busy = False
         self._ocr_lock = threading.Lock()
+        self._raw_frame: np.ndarray | None = None
 
     def start(self) -> None:
         self._stop.clear()
@@ -153,6 +155,78 @@ class Pipeline:
         self.scan_requested = True
         self.word_source = "ocr"
 
+    def capture_still(self) -> dict:
+        """Freeze the last unannotated frame, OCR the page ROI, return JPEG + boxes."""
+        with self._lock:
+            frame = None if self._raw_frame is None else self._raw_frame.copy()
+        if frame is None:
+            raise RuntimeError("No camera frame yet. Wait until the live view is showing.")
+        return self.ocr_image(frame, apply_page_roi=True)
+
+    def ocr_uploaded_bytes(self, data: bytes) -> dict:
+        """Decode an uploaded still and OCR the full image (ignore camera ROI)."""
+        if not data:
+            raise RuntimeError("The uploaded file is empty.")
+        array = np.frombuffer(data, dtype=np.uint8)
+        frame = cv2.imdecode(array, cv2.IMREAD_COLOR)
+        if frame is None:
+            raise RuntimeError("Could not read that image. Use a JPEG, PNG, or WebP file.")
+        return self.ocr_image(frame, apply_page_roi=False)
+
+    def ocr_image(self, frame: np.ndarray, apply_page_roi: bool = True) -> dict:
+        """OCR a BGR still and return JPEG + word boxes in image pixel coordinates."""
+        if apply_page_roi:
+            region = roi_from_settings(
+                tuple(self.page_roi) if len(self.page_roi) == 4 else None,
+                frame.shape,
+            )
+        else:
+            height, width = frame.shape[:2]
+            region = PageRegion(0, 0, width, height)
+        if region.width < 40 or region.height < 40:
+            raise RuntimeError("Page region is too small. Recalibrate the printed page.")
+        crop = region.crop(frame)
+        t0 = time.perf_counter()
+        local_words = self.ocr.recognize_page(crop)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        mapped = [
+            OCRWord(
+                text=word.text,
+                bbox=region.to_frame_bbox(word.bbox),
+                confidence=word.confidence,
+                line_id=word.line_id,
+                page_coordinates=True,
+            )
+            for word in local_words
+        ]
+        error = self.ocr.last_error
+        if not mapped and error is None:
+            error = "No Greek words found in the page region. Check lighting or try a clearer image."
+        with self._ocr_lock:
+            self.ocr_ms = elapsed_ms
+            self.last_ocr_error = error
+            self.ocr_words = mapped
+            self.word_source = "ocr"
+        ok, encoded = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+        if not ok:
+            raise RuntimeError("Could not encode the captured frame.")
+        height, width = frame.shape[:2]
+        return {
+            "width": int(width),
+            "height": int(height),
+            "jpeg_base64": base64.b64encode(encoded.tobytes()).decode("ascii"),
+            "ocr_ms": elapsed_ms,
+            "error": error,
+            "words": [
+                {
+                    "text": word.text,
+                    "bbox": list(word.bbox.as_int_tuple()),
+                    "confidence": word.confidence,
+                }
+                for word in mapped
+            ],
+        }
+
     def _ensure_hand(self) -> HandTracker | None:
         if self._hand is not None:
             return self._hand
@@ -180,6 +254,9 @@ class Pipeline:
                 self.emit({"type": "error", "state": ResultState.CAMERA_ERROR.value, "message": self.status})
                 time.sleep(0.4)
                 continue
+
+            with self._lock:
+                self._raw_frame = frame.copy()
 
             region = roi_from_settings(
                 tuple(self.page_roi) if len(self.page_roi) == 4 else None,
