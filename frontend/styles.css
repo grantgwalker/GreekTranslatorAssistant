@@ -129,8 +129,62 @@ button:hover {
   border-radius: 4px;
 }
 
-.hidden {
-  display: none;
+.alerts {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.alert {
+  border-radius: 6px;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.9rem;
+}
+
+.alert.warn {
+  background: #3a2a18;
+  color: var(--warn);
+  border: 1px solid #6a4a28;
+}
+
+.alert.bad {
+  background: #3a1c18;
+  color: var(--bad);
+  border: 1px solid #6a2a28;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+
+button.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.pill.warn {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.pill.good {
+  color: var(--good);
+  border-color: var(--good);
+}
+
+.pill.bad {
+  color: var(--bad);
+  border-color: var(--bad);
+}
+
+#history li {
+  cursor: pointer;
+}
+
+#history li:hover {
+  border-color: var(--accent);
 }
 
 .panels {

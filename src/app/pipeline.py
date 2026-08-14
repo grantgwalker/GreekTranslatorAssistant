@@ -86,6 +86,8 @@ class Pipeline:
         self._last_selection_key: str | None = None
         self._last_hand_emit = 0.0
         self.cameras = [{"index": c.index, "width": c.width, "height": c.height} for c in list_cameras()]
+        self._ocr_busy = False
+        self._ocr_lock = threading.Lock()
 
     def start(self) -> None:
         self._stop.clear()
@@ -120,6 +122,8 @@ class Pipeline:
                 "ocr_error": self.last_ocr_error or self.ocr.last_error,
                 "lexicon_available": self.lexicon.available,
                 "lexicon_error": self.lexicon.last_error,
+                "ocr_busy": self._ocr_busy,
+                "alerts": self._alerts(),
                 "page_roi": list(self.page_roi),
                 "word_count": len(self.words),
                 "hand": {
@@ -186,7 +190,11 @@ class Pipeline:
             self._maybe_ocr(frame, region)
             words = self._current_words(region)
             candidate, score = select_word(
-                hand.tip, words, tolerance_px=self.settings.selection_tolerance_px
+                hand.tip,
+                words,
+                tolerance_px=self.settings.selection_tolerance_px,
+                padding_px=self.settings.selection_padding_px,
+                contact_offset_y=self.settings.selection_contact_offset_y,
             )
             selected = self.selector.update(candidate)
             result = self._result_for(hand, selected, score)
@@ -227,7 +235,15 @@ class Pipeline:
     def _maybe_ocr(self, frame: np.ndarray, region: PageRegion) -> None:
         if self.word_source != "ocr" and not self.scan_requested:
             return
+        if region.width < 40 or region.height < 40:
+            self.last_ocr_error = "Page region is too small. Recalibrate the printed page."
+            self.scan_requested = False
+            return
         crop = region.crop(frame)
+        if crop.size == 0:
+            self.last_ocr_error = "Page region is empty."
+            self.scan_requested = False
+            return
         signature = _signature(crop)
         now = time.monotonic()
         interval = self.settings.ocr_interval_seconds
@@ -237,32 +253,83 @@ class Pipeline:
         )
         if not (self.scan_requested or due or (changed and self.word_source == "ocr")):
             return
-        t0 = time.perf_counter()
-        local_words = self.ocr.recognize_page(crop)
-        self.ocr_ms = (time.perf_counter() - t0) * 1000.0
-        self.last_ocr_error = self.ocr.last_error
-        self.ocr_words = [
-            OCRWord(
-                text=word.text,
-                bbox=region.to_frame_bbox(word.bbox),
-                confidence=word.confidence,
-                line_id=word.line_id,
-                page_coordinates=True,
-            )
-            for word in local_words
-        ]
-        self._prev_signature = signature
-        self._last_ocr_time = now
+        if self._ocr_busy:
+            return
+        self._ocr_busy = True
         self.scan_requested = False
         self.word_source = "ocr"
-        self.emit(
-            {
-                "type": "ocr_update",
-                "word_count": len(self.ocr_words),
-                "ocr_ms": self.ocr_ms,
-                "error": self.last_ocr_error,
-            }
+        self.status = "OCR scanning…"
+        crop_copy = crop.copy()
+        worker = threading.Thread(
+            target=self._ocr_worker,
+            args=(crop_copy, region, signature),
+            name="ocr",
+            daemon=True,
         )
+        worker.start()
+
+    def _ocr_worker(self, crop: np.ndarray, region: PageRegion, signature: np.ndarray) -> None:
+        t0 = time.perf_counter()
+        try:
+            local_words = self.ocr.recognize_page(crop)
+            mapped = [
+                OCRWord(
+                    text=word.text,
+                    bbox=region.to_frame_bbox(word.bbox),
+                    confidence=word.confidence,
+                    line_id=word.line_id,
+                    page_coordinates=True,
+                )
+                for word in local_words
+            ]
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            error = self.ocr.last_error
+            if not mapped and error is None:
+                error = "No Greek words found in the page region. Check lighting or recalibrate."
+            with self._ocr_lock:
+                self.ocr_ms = elapsed_ms
+                self.last_ocr_error = error
+                self.ocr_words = mapped
+                self._prev_signature = signature
+                self._last_ocr_time = time.monotonic()
+            self.emit(
+                {
+                    "type": "ocr_update",
+                    "word_count": len(mapped),
+                    "ocr_ms": elapsed_ms,
+                    "error": error,
+                    "words": [
+                        {
+                            "text": word.text,
+                            "bbox": list(word.bbox.as_int_tuple()),
+                            "confidence": word.confidence,
+                        }
+                        for word in mapped
+                    ],
+                }
+            )
+        except Exception as exc:
+            logger.exception("OCR worker failed")
+            self.last_ocr_error = str(exc)
+            self.emit({"type": "error", "state": "OCR_ERROR", "message": str(exc)})
+        finally:
+            self._ocr_busy = False
+            if self.status == "OCR scanning…":
+                self.status = "running"
+
+    def _alerts(self) -> list[dict[str, str]]:
+        alerts: list[dict[str, str]] = []
+        if not self.camera.connected:
+            alerts.append(
+                {"level": "bad", "text": self.camera.last_error or "Camera disconnected."}
+            )
+        if self.last_ocr_error or self.ocr.last_error:
+            alerts.append({"level": "warn", "text": self.last_ocr_error or self.ocr.last_error or ""})
+        if not self.lexicon.available:
+            alerts.append(
+                {"level": "warn", "text": self.lexicon.last_error or "Lexicon database is missing."}
+            )
+        return [item for item in alerts if item["text"]]
 
     def _result_for(
         self, hand: HandState, selected: OCRWord | None, score: float
@@ -277,16 +344,13 @@ class Pipeline:
             return WordResult(surface_form="", state=ResultState.NO_HAND, message="No hand detected.")
         if selected is None:
             return WordResult(surface_form="", state=ResultState.NO_WORD, message="No word selected.")
-        if selected.confidence < 0.45 and self.word_source == "ocr":
-            return WordResult(
-                surface_form=selected.text,
-                state=ResultState.OCR_UNCERTAIN,
-                message=f"OCR uncertain: {selected.text}",
-                confidence=Confidence(ocr=selected.confidence, selection=score),
-            )
         looked = self.lexicon.lookup(selected.text, ocr_confidence=selected.confidence)
         looked.confidence.selection = score
         looked.confidence.ocr = selected.confidence
+        low_ocr = self.word_source == "ocr" and selected.confidence < 0.45
+        if low_ocr and looked.state == ResultState.LOOKUP_SUCCESS:
+            looked.state = ResultState.OCR_UNCERTAIN
+            looked.message = f"OCR uncertain: {selected.text}"
         if looked.state == ResultState.SELECTED:
             looked.surface_form = selected.text
         return looked

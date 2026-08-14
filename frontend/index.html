@@ -44,6 +44,7 @@
             <button id="clear-roi-btn" type="button">Full frame</button>
           </div>
         </div>
+        <div id="alerts" class="alerts"></div>
         <div class="video-wrap">
           <img id="stream" alt="Live camera view" src="/stream" />
           <div id="cal-hint" class="hint hidden">
@@ -58,7 +59,10 @@
           <p id="surface" class="surface">—</p>
           <p id="selection-msg" class="muted">Point at a printed Greek word.</p>
           <div class="meta" id="selection-meta"></div>
-          <button id="copy-btn" type="button" disabled>Copy word</button>
+          <div class="actions">
+            <button id="copy-btn" type="button" disabled>Copy word</button>
+            <button id="pin-btn" type="button">Pin definition</button>
+          </div>
         </article>
         <article class="panel">
           <h2>Dictionary</h2>

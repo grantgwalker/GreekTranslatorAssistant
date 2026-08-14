@@ -14,8 +14,12 @@ over HTTP (MJPEG stream + REST) and a WebSocket for selection events.
 5. The selected surface form is Unicode-normalized and looked up in SQLite.
 6. A `WordResult` is broadcast as `word_selected` / `word_cleared`.
 
-OCR is never run on every frame. It runs on a timer, when the page signature
-changes, or when the user clicks **Scan page**.
+OCR is never run on every frame. It runs on a **background thread** on a timer,
+when the page signature changes, or when the user clicks **Scan page**. Hand
+tracking keeps going while Tesseract is busy.
+
+Uncertain OCR and fuzzy lexicon hits are labeled `OCR_UNCERTAIN` instead of a
+definitive success. Pin in the UI locks the current definition.
 
 ## Interfaces
 

@@ -21,16 +21,19 @@ def select_word(
     fingertip: tuple[float, float] | None,
     words: list[OCRWord],
     tolerance_px: float = 24.0,
+    padding_px: float = 4.0,
+    contact_offset_y: float = -12.0,
 ) -> tuple[OCRWord | None, float]:
     """
     Return (word, score) for the best match.
 
-    Score is 1.0 for a unique interior hit, decaying with distance otherwise.
+    The contact point is shifted up from the index tip so the fingertip pad,
+    not the nail landmark, is what hits the printed word.
     """
     if fingertip is None or not words:
         return None, 0.0
-    x, y = fingertip
-    inside = [word for word in words if word.bbox.contains(x, y)]
+    x, y = fingertip[0], fingertip[1] + contact_offset_y
+    inside = [word for word in words if word.bbox.inflated(padding_px).contains(x, y)]
     if len(inside) == 1:
         return inside[0], 1.0
     if len(inside) > 1:
@@ -39,7 +42,7 @@ def select_word(
 
     scored: list[tuple[OCRWord, float]] = []
     for word in words:
-        dist = distance_to_box(x, y, word.bbox)
+        dist = distance_to_box(x, y, word.bbox.inflated(padding_px))
         if dist <= tolerance_px:
             scored.append((word, dist))
     if not scored:

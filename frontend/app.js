@@ -12,6 +12,7 @@ const sourceEl = document.getElementById("source");
 const altsEl = document.getElementById("alternatives");
 const historyEl = document.getElementById("history");
 const copyBtn = document.getElementById("copy-btn");
+const pinBtn = document.getElementById("pin-btn");
 const cameraSelect = document.getElementById("camera-select");
 const debugToggle = document.getElementById("debug-toggle");
 const sourceSelect = document.getElementById("source-select");
@@ -19,12 +20,20 @@ const scanBtn = document.getElementById("scan-btn");
 const calibrateBtn = document.getElementById("calibrate-btn");
 const clearRoiBtn = document.getElementById("clear-roi-btn");
 const calHint = document.getElementById("cal-hint");
+const alertsEl = document.getElementById("alerts");
 
 const history = [];
 let lastSurface = "";
 let calibrating = false;
 let dragStart = null;
 let pinned = false;
+
+const WARN_STATES = new Set([
+  "OCR_UNCERTAIN",
+  "WORD_NOT_FOUND",
+  "MULTIPLE_MORPHOLOGICAL_ANALYSES",
+]);
+const BAD_STATES = new Set(["CAMERA_ERROR"]);
 
 function wsUrl() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -47,13 +56,21 @@ function connect() {
   };
 }
 
+function setStatePill(state) {
+  statePill.textContent = state || "—";
+  statePill.classList.remove("warn", "good", "bad");
+  if (WARN_STATES.has(state)) statePill.classList.add("warn");
+  else if (BAD_STATES.has(state)) statePill.classList.add("bad");
+  else if (state === "LOOKUP_SUCCESS" || state === "SELECTED") statePill.classList.add("good");
+}
+
 function handleEvent(data) {
   if (data.type === "hand_state") {
     return;
   }
   if (data.type === "word_cleared") {
     if (pinned) return;
-    statePill.textContent = data.state || "NO_WORD";
+    setStatePill(data.state || "NO_WORD");
     surfaceEl.textContent = "—";
     selectionMsg.textContent = data.message || "No word selected.";
     lemmaEl.textContent = "—";
@@ -66,19 +83,22 @@ function handleEvent(data) {
     return;
   }
   if (data.type === "word_selected") {
+    if (pinned) return;
     renderResult(data);
   }
   if (data.type === "ocr_update") {
-    selectionMeta.textContent = `OCR: ${data.word_count} words in ${Math.round(data.ocr_ms || 0)} ms`;
+    const err = data.error ? ` · ${data.error}` : "";
+    selectionMeta.textContent = `OCR: ${data.word_count} words in ${Math.round(data.ocr_ms || 0)} ms${err}`;
   }
   if (data.type === "error") {
-    statePill.textContent = data.state || "ERROR";
+    if (pinned) return;
+    setStatePill(data.state || "ERROR");
     selectionMsg.textContent = data.message || "Error";
   }
 }
 
 function renderResult(data) {
-  statePill.textContent = data.state || "SELECTED";
+  setStatePill(data.state || "SELECTED");
   surfaceEl.textContent = data.surface || "—";
   selectionMsg.textContent = data.message || "";
   lemmaEl.textContent = data.lemma || data.surface || "—";
@@ -89,7 +109,10 @@ function renderResult(data) {
     li.textContent = text;
     defsEl.appendChild(li);
   });
-  sourceEl.textContent = data.source ? `Source: ${data.source}` : "";
+  const sourceBits = [];
+  if (data.source) sourceBits.push(`Source: ${data.source}`);
+  if (data.match_mode === "fuzzy") sourceBits.push("fuzzy OCR match");
+  sourceEl.textContent = sourceBits.join(" · ");
   altsEl.innerHTML = "";
   if (data.alternatives && data.alternatives.length) {
     const block = document.createElement("div");
@@ -103,6 +126,7 @@ function renderResult(data) {
   const bits = [];
   if (conf.ocr != null) bits.push(`OCR ${Math.round(conf.ocr * 100)}%`);
   if (conf.selection != null) bits.push(`sel ${Math.round(conf.selection * 100)}%`);
+  if (conf.morphology != null) bits.push(`morph ${Math.round(conf.morphology * 100)}%`);
   selectionMeta.textContent = bits.join(" · ");
   copyBtn.disabled = !data.surface;
   copyBtn.dataset.word = data.surface || "";
@@ -118,16 +142,39 @@ function renderHistory() {
   history.slice(0, 12).forEach((word) => {
     const li = document.createElement("li");
     li.textContent = word;
+    li.title = "Look up this word";
+    li.addEventListener("click", () => lookupWord(word));
     historyEl.appendChild(li);
+  });
+}
+
+async function lookupWord(word) {
+  const res = await fetch(`/api/lookup?q=${encodeURIComponent(word)}`);
+  const data = await res.json();
+  pinned = false;
+  pinBtn.classList.remove("active");
+  pinBtn.textContent = "Pin definition";
+  renderResult(data);
+}
+
+function renderAlerts(alerts) {
+  alertsEl.innerHTML = "";
+  (alerts || []).forEach((alert) => {
+    const div = document.createElement("div");
+    div.className = `alert ${alert.level || "warn"}`;
+    div.textContent = alert.text;
+    alertsEl.appendChild(div);
   });
 }
 
 async function refreshStatus() {
   const res = await fetch("/api/status");
   const status = await res.json();
-  fpsPill.textContent = `${(status.fps || 0).toFixed(0)} fps`;
+  const busy = status.ocr_busy ? " · OCR" : "";
+  fpsPill.textContent = `${(status.fps || 0).toFixed(0)} fps${busy}`;
   debugToggle.checked = !!status.debug;
   sourceSelect.value = status.word_source || "fixture";
+  renderAlerts(status.alerts);
   cameraSelect.innerHTML = "";
   (status.cameras || []).forEach((cam) => {
     const opt = document.createElement("option");
@@ -146,6 +193,12 @@ async function refreshStatus() {
 copyBtn.addEventListener("click", async () => {
   const word = copyBtn.dataset.word;
   if (word) await navigator.clipboard.writeText(word);
+});
+
+pinBtn.addEventListener("click", () => {
+  pinned = !pinned;
+  pinBtn.classList.toggle("active", pinned);
+  pinBtn.textContent = pinned ? "Unpin definition" : "Pin definition";
 });
 
 cameraSelect.addEventListener("change", async () => {

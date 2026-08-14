@@ -20,6 +20,7 @@ def test_egeneto_resolves_to_ginomai(tmp_path) -> None:
     session = _session(tmp_path)
     result = lookup_form(session, "ἐγένετο")
     assert result.lemma == "γίνομαι"
+    assert result.match_mode == "exact"
     assert result.morphology is not None
     assert result.morphology.tense == "aorist"
     assert result.morphology.voice == "middle"
@@ -42,6 +43,16 @@ def test_unknown_form(tmp_path) -> None:
     session = _session(tmp_path)
     result = lookup_form(session, "ζζζζζ")
     assert result.state == ResultState.WORD_NOT_FOUND
+    session.close()
+
+
+def test_latin_ocr_lookalike_is_uncertain(tmp_path) -> None:
+    session = _session(tmp_path)
+    result = lookup_form(session, "egeneto")
+    assert result.lemma == "γίνομαι"
+    assert result.match_mode == "fuzzy"
+    assert result.state == ResultState.OCR_UNCERTAIN
+    assert result.message
     session.close()
 
 

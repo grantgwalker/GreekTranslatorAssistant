@@ -29,6 +29,17 @@ def annotate_frame(
             x1, y1, x2, y2 = word.bbox.as_int_tuple()
             color = (90, 90, 90)
             cv2.rectangle(vis, (x1, y1), (x2, y2), color, 1)
+            conf = int(round(word.confidence * 100))
+            cv2.putText(
+                vis,
+                f"{conf}",
+                (x1, max(12, y1 - 4)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.4,
+                (180, 180, 180),
+                1,
+                cv2.LINE_AA,
+            )
 
     if selected is not None:
         x1, y1, x2, y2 = selected.bbox.as_int_tuple()

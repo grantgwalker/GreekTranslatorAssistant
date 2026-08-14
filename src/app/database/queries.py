@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.database.models import Form, FormAnalysis, Lemma, LexicalEntryRow
+from app.greek.fuzzy import candidate_search_keys
 from app.greek.normalize import forms_for_lookup, search_form
 from app.models.domain import (
     Confidence,
@@ -16,20 +17,37 @@ from app.models.domain import (
 )
 
 
+def _form_by_normalized(session: Session, normalized: str) -> Form | None:
+    return session.scalar(select(Form).where(Form.normalized_form == normalized))
+
+
+def _form_by_search_keys(session: Session, keys: list[str]) -> tuple[Form | None, str]:
+    if not keys:
+        return None, "none"
+    rows = session.scalars(select(Form).where(Form.search_form.in_(keys))).all()
+    if not rows:
+        return None, "none"
+    rank = {key: index for index, key in enumerate(keys)}
+    chosen = min(rows, key=lambda form: rank.get(form.search_form, 10_000))
+    mode = "exact" if rank.get(chosen.search_form, 1) == 0 else "fuzzy"
+    return chosen, mode
+
+
 def lookup_form(session: Session, surface: str, ocr_confidence: float | None = None) -> WordResult:
     display, normalized, key = forms_for_lookup(surface)
-    form = session.scalar(select(Form).where(Form.normalized_form == normalized))
+    form = _form_by_normalized(session, normalized)
+    match_mode = "exact"
     if form is None:
-        form = session.scalar(select(Form).where(Form.search_form == key))
+        form, match_mode = _form_by_search_keys(session, [key, search_form(surface)])
     if form is None:
-        # Common OCR confusion: missing diacritics already handled by search_form.
-        form = session.scalar(select(Form).where(Form.search_form == search_form(surface)))
+        form, match_mode = _form_by_search_keys(session, candidate_search_keys(surface))
     if form is None:
         return WordResult(
             surface_form=display,
             state=ResultState.WORD_NOT_FOUND,
             message=f"No lexicon entry for {display}",
             confidence=Confidence(ocr=ocr_confidence),
+            match_mode="none",
         )
 
     analyses_rows = session.scalars(
@@ -86,14 +104,22 @@ def lookup_form(session: Session, surface: str, ocr_confidence: float | None = N
             state=ResultState.WORD_NOT_FOUND,
             message=f"Form {display} has no morphological analyses",
             confidence=Confidence(ocr=ocr_confidence),
+            match_mode=match_mode,
         )
 
     primary = analyses[0]
-    state = (
-        ResultState.MULTIPLE_MORPHOLOGICAL_ANALYSES
-        if len(analyses) > 1
-        else ResultState.LOOKUP_SUCCESS
-    )
+    if match_mode == "fuzzy":
+        state = ResultState.OCR_UNCERTAIN
+        message = f"Uncertain OCR match: {display} → {form.form}"
+        morph_conf = 0.55
+    elif len(analyses) > 1:
+        state = ResultState.MULTIPLE_MORPHOLOGICAL_ANALYSES
+        message = "Multiple possible analyses"
+        morph_conf = 0.7
+    else:
+        state = ResultState.LOOKUP_SUCCESS
+        message = None
+        morph_conf = 1.0
     source = entries[0].source_name if entries else primary.source
     return WordResult(
         surface_form=display,
@@ -102,7 +128,8 @@ def lookup_form(session: Session, surface: str, ocr_confidence: float | None = N
         morphology=primary,
         definitions=entries,
         source=source,
-        confidence=Confidence(ocr=ocr_confidence, morphology=1.0 if len(analyses) == 1 else 0.7),
+        confidence=Confidence(ocr=ocr_confidence, morphology=morph_conf),
         alternatives=analyses[1:],
-        message="Multiple possible analyses" if len(analyses) > 1 else None,
+        message=message,
+        match_mode=match_mode,
     )

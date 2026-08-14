@@ -14,22 +14,25 @@ WORDS = [
 ]
 
 
+PURE = {"padding_px": 0.0, "contact_offset_y": 0.0}
+
+
 def test_select_inside_unique_box() -> None:
-    selected, score = select_word((500, 230), WORDS)
+    selected, score = select_word((500, 230), WORDS, **PURE)
     assert selected is not None
     assert selected.text == "ἐστὶν"
     assert score == 1.0
 
 
 def test_select_near_box_within_tolerance() -> None:
-    selected, score = select_word((578, 230), WORDS, tolerance_px=30)
+    selected, score = select_word((578, 230), WORDS, tolerance_px=30, **PURE)
     assert selected is not None
     assert selected.text == "ἀγαθός"
     assert score < 1.0
 
 
 def test_select_none_when_far() -> None:
-    selected, score = select_word((10, 10), WORDS, tolerance_px=12)
+    selected, score = select_word((10, 10), WORDS, tolerance_px=12, **PURE)
     assert selected is None
     assert score == 0.0
 
@@ -39,9 +42,15 @@ def test_overlapping_picks_closest_center() -> None:
         _word("left", 0, 0, 50, 50),
         _word("right", 30, 0, 80, 50),
     ]
-    selected, _ = select_word((45, 25), overlapping)
+    selected, _ = select_word((45, 25), overlapping, **PURE)
     assert selected is not None
     assert selected.text == "right"
+
+
+def test_contact_offset_shifts_hit_upward() -> None:
+    selected, _ = select_word((500, 268), WORDS, padding_px=0, contact_offset_y=-12)
+    assert selected is not None
+    assert selected.text == "ἐστὶν"
 
 
 def test_distance_inside_is_zero() -> None:

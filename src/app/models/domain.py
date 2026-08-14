@@ -34,6 +34,11 @@ class BoundingBox:
     def as_int_tuple(self) -> tuple[int, int, int, int]:
         return (int(self.x1), int(self.y1), int(self.x2), int(self.y2))
 
+    def inflated(self, pad: float) -> BoundingBox:
+        if pad <= 0:
+            return self
+        return BoundingBox(self.x1 - pad, self.y1 - pad, self.x2 + pad, self.y2 + pad)
+
 
 @dataclass
 class OCRWord:
@@ -166,6 +171,7 @@ class WordResult:
     confidence: Confidence = field(default_factory=Confidence)
     alternatives: list[MorphologicalAnalysis] = field(default_factory=list)
     message: str | None = None
+    match_mode: str = "exact"
 
     def to_event(self) -> dict[str, Any]:
         primary_defs = []
@@ -185,4 +191,5 @@ class WordResult:
             "confidence": self.confidence.to_dict(),
             "alternatives": [item.to_dict() for item in self.alternatives],
             "message": self.message,
+            "match_mode": self.match_mode,
         }

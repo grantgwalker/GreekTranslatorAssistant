@@ -44,6 +44,8 @@ python scripts/list_cameras.py
 3. Calibrate the page rectangle if needed.
 4. Point with your index finger. Selection updates after a few stable frames.
 5. When Tesseract is installed, click **Scan page** to replace demo boxes with OCR.
+6. **Pin definition** holds the current lemma while you keep reading.
+7. Click a word in **Recent words** to look it up again without pointing.
 
 ## Tests
 

@@ -11,6 +11,9 @@ roi = []
 [selection]
 persist_frames = 5
 tolerance_px = 24
+padding_px = 4
+# Negative Y moves the hit point from the nail landmark toward the fingertip pad.
+contact_offset_y = -12
 
 [ocr]
 # Leave command empty to use pytesseract's default (PATH / TESSDATA_PREFIX).

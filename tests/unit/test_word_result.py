@@ -36,6 +36,7 @@ def test_word_result_event_shape() -> None:
     assert "to become" in event["definitions"]
     assert event["confidence"]["ocr"] == 0.96
     assert event["state"] == "LOOKUP_SUCCESS"
+    assert event["match_mode"] == "exact"
 
 
 def test_ocr_word_bbox_roundtrip() -> None:

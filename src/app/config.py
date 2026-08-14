@@ -38,6 +38,8 @@ class Settings(BaseSettings):
 
     selection_persist_frames: int = 5
     selection_tolerance_px: int = 24
+    selection_padding_px: float = 4.0
+    selection_contact_offset_y: float = -12.0
 
     tesseract_cmd: str = ""
     tesseract_lang: str = "grc"
@@ -103,6 +105,8 @@ def settings_from_toml(path: Path | None = None) -> Settings:
         "page_roi": page.get("roi"),
         "selection_persist_frames": selection.get("persist_frames"),
         "selection_tolerance_px": selection.get("tolerance_px"),
+        "selection_padding_px": selection.get("padding_px"),
+        "selection_contact_offset_y": selection.get("contact_offset_y"),
         "tesseract_cmd": ocr.get("tesseract_cmd"),
         "tesseract_lang": ocr.get("lang"),
         "tesseract_fallback_lang": ocr.get("fallback_lang"),

@@ -70,6 +70,15 @@ def set_calibration(payload: RoiPayload, request: Request) -> dict:
     return {"ok": True, "roi": roi}
 
 
+@router.get("/api/lookup")
+def lookup_word(q: str, request: Request) -> dict:
+    surface = q.strip()
+    if not surface:
+        raise HTTPException(status_code=400, detail="q is required")
+    result = _pipeline(request).lexicon.lookup(surface)
+    return result.to_event()
+
+
 @router.post("/api/ocr/scan")
 def scan(request: Request) -> dict:
     _pipeline(request).request_scan()
