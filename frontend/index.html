@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Greek Reading Assistant</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div>
+        <h1>Greek Reading Assistant</h1>
+        <p class="tag">Local camera · Koine &amp; Classical · no cloud</p>
+      </div>
+      <div class="status-pills">
+        <span id="conn-pill" class="pill">connecting</span>
+        <span id="fps-pill" class="pill">— fps</span>
+        <span id="state-pill" class="pill">NO_HAND</span>
+        <span id="mode-pill" class="pill">live</span>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="stage">
+        <div class="stage-header">
+          <h2>Camera</h2>
+          <div class="controls">
+            <label>
+              Camera
+              <select id="camera-select"></select>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="debug-toggle" checked />
+              Debug boxes
+            </label>
+            <label>
+              Words
+              <select id="source-select">
+                <option value="fixture">Demo boxes</option>
+                <option value="ocr">Tesseract OCR</option>
+              </select>
+            </label>
+            <button id="scan-btn" type="button">Scan page</button>
+            <button id="capture-btn" type="button">Capture page</button>
+            <button id="upload-btn" type="button">Upload page</button>
+            <input id="upload-input" type="file" accept="image/jpeg,image/png,image/webp" hidden />
+            <button id="resume-btn" type="button" class="hidden">Resume live</button>
+            <button id="calibrate-btn" type="button">Calibrate page</button>
+            <button id="clear-roi-btn" type="button">Full frame</button>
+          </div>
+        </div>
+        <div id="alerts" class="alerts"></div>
+        <div class="video-wrap">
+          <img id="stream" alt="Live camera view" src="/stream" />
+          <div id="still-wrap" class="still-wrap hidden">
+            <img id="still" alt="Captured page" />
+            <canvas id="still-canvas"></canvas>
+          </div>
+          <div id="cal-hint" class="hint hidden">
+            Drag on the image to mark the printed page region.
+          </div>
+        </div>
+      </section>
+
+      <aside class="feed-pane">
+        <div class="feed-header">
+          <h2>Dictionary feed</h2>
+          <button id="clear-feed-btn" type="button">Clear feed</button>
+        </div>
+        <p id="feed-empty" class="muted">
+          Point at a printed word, capture a page, or upload a clear photo and click a word. Each word is kept here so you only need to select it once.
+        </p>
+        <div id="feed"></div>
+      </aside>
+    </main>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>
